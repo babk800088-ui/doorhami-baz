@@ -67,8 +67,12 @@ jobs:
         env:
           SIGNING_ENABLED: ${{ secrets.KEYSTORE_BASE64 != '' }}
         run: |
-          APK="app/build/outputs/apk/release/app-release.apk"
-          test -s "$APK"
+          APK="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          if [ -z "$APK" ] || [ ! -s "$APK" ]; then
+            echo "Release APK not found."
+            find app/build/outputs/apk -type f -name '*.apk' -print || true
+            exit 1
+          fi
           if [ "$SIGNING_ENABLED" = "true" ]; then
             "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
           else
