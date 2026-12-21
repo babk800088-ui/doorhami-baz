@@ -35,15 +35,25 @@ jobs:
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Prepare signing key
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/doorhamibaz-release.jks"
-          echo "KEYSTORE_PATH=$RUNNER_TEMP/doorhamibaz-release.jks" >> "$GITHUB_ENV"
-          echo "KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
-          echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> "$GITHUB_ENV"
-          echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+              echo "Signing secrets are incomplete."
+              exit 1
+            fi
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/doorhamibaz-release.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/doorhamibaz-release.jks" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "No signing key configured; building an unsigned release APK."
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -54,13 +64,15 @@ jobs:
         run: gradle --no-daemon assembleRelease
 
       - name: Verify APK
+        env:
+          SIGNING_ENABLED: ${{ secrets.KEYSTORE_BASE64 != '' }}
         run: |
           APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
-          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+          if [ "$SIGNING_ENABLED" = "true" ]; then
             "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
           else
-            echo "NOTICE: APK is unsigned. Add the four signing secrets to produce a Bazaar-ready signed APK."
+            echo "NOTICE: APK is unsigned. Configure KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD to sign for Bazaar."
           fi
 
       - name: Upload release APK
